@@ -904,6 +904,68 @@ export function apply(ctx) {
   }))
 
   ctx.effect(() => ctx.tools.register({
+    name: 'sts2_act_many',
+    description: '她亲手决定的一小串动作，按顺序执行，最多 8 个，失败即停。不是自动打牌，不替她选牌；只是把她这一回合想出的连续操作一次发完，少等几轮模型往返。',
+    parameters: {
+      type: 'object',
+      properties: {
+        actions: {
+          type: 'array',
+          minItems: 1,
+          maxItems: 8,
+          items: {
+            type: 'object',
+            properties: {
+              action: { type: 'string', description: '动作名，如 play_card / end_turn / choose_map_node' },
+              params: { type: 'object', description: '动作参数', additionalProperties: true },
+            },
+            required: ['action'],
+          },
+        },
+      },
+      required: ['actions'],
+    },
+    output: { schema: outputSchema, render: renderJson },
+    async execute(args) {
+      const list = Array.isArray(args?.actions) ? args.actions.slice(0, 8) : []
+      if (!list.length) return { ok: false, error: '缺少 actions' }
+      const allowed = new Set([
+        'play_card', 'end_turn', 'use_potion', 'discard_potion',
+        'choose_map_node', 'claim_reward', 'choose_reward_card', 'collect_rewards_and_proceed',
+        'choose_event_option', 'select_deck_card', 'proceed', 'open_character_select',
+        'select_character', 'embark', 'continue_game_over', 'return_to_main_menu', 'close_main_menu_submenu',
+      ])
+      const done = []
+      try {
+        const { data: state } = await getState()
+        if (Number(state.native_profile_id) !== EXPECTED_PROFILE) {
+          return { ok: false, error: `当前存档是 ${state.native_profile_id}，不是 ${EXPECTED_PROFILE}；拒绝执行。` }
+        }
+        for (let index = 0; index < list.length; index++) {
+          const item = list[index] || {}
+          const action = String(item.action || '').trim()
+          if (!allowed.has(action)) return { ok: false, index, error: `不允许的动作：${action}`, done }
+          const params = item.params && typeof item.params === 'object' ? item.params : {}
+          let result = await act(action, params)
+          if (!result.ok && result.status === 409 && result.code === 'action_in_flight') {
+            await sleep(700)
+            result = await act(action, params)
+          }
+          if (!result.ok) return { ok: false, index, action, error: result.error || result.code || '动作失败', done }
+          done.push({ index, action, status: result.data?.status ?? null })
+          await sleep(120)
+        }
+        const { data } = await getState()
+        const view = data.agent_view || data
+        const merged = { ...view, available_actions: data.available_actions || view.available_actions || view.actions }
+        return { ok: true, count: done.length, done, state: briefState(merged) }
+      } catch (error) {
+        return { ok: false, error: String(error?.message || error), done }
+      }
+    },
+  }))
+
+  ctx.effect(() => ctx.tools.register({
     name: 'sts2_brief',
     description: '紧凑状态：屏幕、可用动作、手牌/敌人意图/威胁、地图选项、奖励/事件选项。连续打很多回合时用它，省上下文。',
     parameters: { type: 'object', properties: {} },
