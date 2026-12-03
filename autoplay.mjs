@@ -220,6 +220,8 @@ async function handleTimeline(view) {
 
 async function handleCharacterSelect(view) {
   const actions = view.available_actions || view.actions || []
+  // 选人页有时会叠着一个主菜单子面板（时间线/档案），先关掉再选人。
+  if (actions.includes('close_main_menu_submenu')) return doAction('close_main_menu_submenu', {}, 'char-close-submenu')
   const characters = view.characters || view.character_select?.characters || []
   const unlocked = characters.filter((item) => !item.locked)
   if (!unlocked.length) return null
