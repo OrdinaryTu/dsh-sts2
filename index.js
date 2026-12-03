@@ -742,12 +742,12 @@ export function apply(ctx) {
 
   ctx.effect(() => ctx.tools.register({
     name: 'sts2_launch',
-    description: '启动《杀戮尖塔2》并等待 STS2 AI Agent mod API 就绪。游戏已经开着就只等待，不会自动接管。若由这里真正启动游戏，默认同时启动 autoplay runner。',
+    description: '启动《杀戮尖塔2》并等待 STS2 AI Agent mod API 就绪。游戏已经开着就只等待，不会自动接管。默认只启动游戏，不自动开 autoplay；需要她亲手出牌时保持默认。',
     parameters: {
       type: 'object',
       properties: {
         wait_seconds: { type: 'number', description: '最多等待多少秒，默认 90，范围 10–180' },
-        autoplay: { type: 'boolean', description: '真正启动游戏后是否同时启动 runner，默认 true；游戏已经开着时不会启动' },
+        autoplay: { type: 'boolean', description: '真正启动游戏后是否同时启动后台 runner，默认 false；她亲手玩时不要开' },
       },
     },
     output: { schema: outputSchema, render: renderJson },
@@ -799,7 +799,7 @@ export function apply(ctx) {
           runId = String(data.run_id || '')
         } catch {}
         let autoplay = null
-        if (!alreadyRunning && runningNow && args?.autoplay !== false) {
+        if (!alreadyRunning && runningNow && args?.autoplay === true) {
           try {
             autoplay = startRunnerProcess({ runId, maxMinutes: 0, maxRuns: 4 })
           } catch (error) {
@@ -843,7 +843,8 @@ export function apply(ctx) {
       try {
         const { base, data } = await getState()
         const view = args?.full ? data : (data.agent_view || data)
-        const result = args?.full ? view : compactState(view)
+        const merged = args?.full ? view : { ...view, available_actions: data.available_actions || view.available_actions || view.actions }
+        const result = args?.full ? view : compactState(merged)
         return { ok: true, base, full: Boolean(args?.full), ...result }
       } catch (error) {
         return { ok: false, error: String(error?.message || error) }
@@ -910,7 +911,9 @@ export function apply(ctx) {
     async execute() {
       try {
         const { base, data } = await getState()
-        return { ok: true, base, ...briefState(data.agent_view || data) }
+        const view = data.agent_view || data
+        const merged = { ...view, available_actions: data.available_actions || view.available_actions || view.actions }
+        return { ok: true, base, ...briefState(merged) }
       } catch (error) {
         return { ok: false, error: String(error?.message || error) }
       }
